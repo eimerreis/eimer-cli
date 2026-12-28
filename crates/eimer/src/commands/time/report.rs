@@ -219,7 +219,8 @@ pub fn hours(minutes: i64) -> f64 {
 }
 
 pub fn round(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
+    // `+ 0.0` turns -0.0 (the sum of no values) into 0.0.
+    (value * 100.0).round() / 100.0 + 0.0
 }
 
 fn print_human(report: &Report) {
@@ -282,6 +283,12 @@ mod tests {
     #[test]
     fn window_rejects_inverted_range() {
         assert!(window(Some("2026-11-13"), Some("2026-11-12"), d("2026-11-12")).is_err());
+    }
+
+    #[test]
+    fn no_entries_are_zero_hours() {
+        let report = build(&[], &[], d("2026-11-09"), d("2026-11-15"));
+        assert_eq!(format!("{:.2}", report.totals.period_hours), "0.00");
     }
 
     #[test]
