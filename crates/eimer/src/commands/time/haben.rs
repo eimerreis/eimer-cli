@@ -161,11 +161,12 @@ impl HabenClient {
             .context("Failed to load the time entries from Haben")
     }
 
-    /// Checks that address and token work.
+    /// Checks the address and that the token may read what `eimer time` needs.
     pub fn check(&self) -> Result<()> {
-        let url = self.url("/leistungen", &[("limit", "1")])?;
-        self.json::<Page<ServiceEntry>>(self.http.get(url))
-            .map(|_| ())
+        for path in ["/leistungen", "/kontakte"] {
+            self.send(self.http.get(self.url(path, &[("limit", "1")])?))?;
+        }
+        Ok(())
     }
 
     pub fn create_entry(&self, entry: &NewEntry) -> Result<ServiceEntry> {

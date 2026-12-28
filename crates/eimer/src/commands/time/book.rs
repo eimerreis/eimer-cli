@@ -42,7 +42,19 @@ struct Input {
 }
 
 pub fn book(args: BookArgs) -> Result<()> {
-    let files = pending::list(&repo::root()?)?;
+    let deleted = repo::deleted_entries();
+    let (stale, files): (Vec<_>, Vec<_>) = pending::list(&repo::root()?)?
+        .into_iter()
+        .partition(|f| deleted.contains(&f.name()));
+    if !stale.is_empty() {
+        ui::print_warning(
+            &format!(
+                "Skipped {} files that are already deleted on the default branch",
+                stale.len()
+            ),
+            Some("They count as booked. Update this branch to get rid of them."),
+        );
+    }
     if files.is_empty() {
         if args.json {
             return ui::print_json(&Plan::default());

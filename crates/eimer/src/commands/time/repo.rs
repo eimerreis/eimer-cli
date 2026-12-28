@@ -1,12 +1,13 @@
 //! Repo-level `.time.json` (the Haben customers this repo bills to) and the PR it acts on.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::core::error::HintExt;
-use crate::core::process::{run_json, run_text, run_with_stdin};
+use crate::core::process::{run_json, run_text, run_with_stdin, try_run_text};
 
 pub const CONFIG_FILE: &str = ".time.json";
 
@@ -90,6 +91,30 @@ impl TimeConfig {
                 .hint(format!("Pass --project <alias> ({})", known())),
         }
     }
+}
+
+/// `.time` files the default branch had and deleted: booked, even if this branch still has them.
+pub fn deleted_entries() -> BTreeSet<String> {
+    ["origin/HEAD", "origin/main", "origin/master"]
+        .iter()
+        .find_map(|branch| {
+            try_run_text([
+                "git",
+                "log",
+                "--diff-filter=D",
+                "--no-renames",
+                "--format=",
+                "--name-only",
+                branch,
+                "--",
+                ":(top).time",
+            ])
+        })
+        .unwrap_or_default()
+        .lines()
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect()
 }
 
 #[derive(Debug, Clone)]

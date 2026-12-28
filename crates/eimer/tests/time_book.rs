@@ -250,6 +250,36 @@ fn files_that_come_back_are_not_booked_again() {
 }
 
 #[test]
+fn an_outdated_branch_does_not_book_what_the_default_branch_deleted() {
+    let haben = Haben::start(State::default());
+    let repo = Repo::new(&[BY_HAND]);
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(&repo.root)
+            .env_remove("GIT_DIR")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "work"]);
+    git(&["branch", "outdated"]);
+    git(&["rm", "-q", ".time/2026-12-02-bbbbbb.md"]);
+    git(&["commit", "-qm", "booked elsewhere"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&["checkout", "-q", "outdated"]);
+    assert_eq!(repo.pending(), [BY_HAND.0]);
+
+    assert_eq!(repo.proposal(&haben)["bookings"], json!([]));
+    let output = repo.book(&haben, TOKEN, &["--yes"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(haben.entries().is_empty());
+    assert_eq!(repo.pending(), [BY_HAND.0]);
+}
+
+#[test]
 fn an_interrupted_split_can_be_finished() {
     let haben = Haben::start(State {
         full_at: Some(1),
