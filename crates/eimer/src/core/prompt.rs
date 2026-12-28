@@ -3,7 +3,7 @@
 use std::io::IsTerminal;
 
 use anyhow::{Result, bail};
-use dialoguer::{Confirm, Input, MultiSelect, Select, theme::ColorfulTheme};
+use dialoguer::{Confirm, Editor, Input, MultiSelect, Password, Select, theme::ColorfulTheme};
 
 pub fn is_interactive() -> bool {
     std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
@@ -83,6 +83,27 @@ pub fn text_or(
     )?;
     let value = value.trim();
     Ok(if value.is_empty() { fallback } else { value }.to_string())
+}
+
+/// Hidden input for tokens and passwords.
+pub fn secret(message: &str) -> Result<String> {
+    if !is_interactive() {
+        bail!("{message} is required (no interactive terminal to prompt)");
+    }
+    let value = finish(
+        Password::with_theme(&ColorfulTheme::default())
+            .with_prompt(message)
+            .interact(),
+    )?;
+    Ok(value.trim().to_string())
+}
+
+/// Opens the text in `$EDITOR`; `None` when it was closed without saving.
+pub fn edit(text: &str, extension: &str) -> Result<Option<String>> {
+    if !is_interactive() {
+        bail!("Editing needs an interactive terminal");
+    }
+    finish(Editor::new().extension(extension).edit(text))
 }
 
 /// Prompts for a positive integer ID.

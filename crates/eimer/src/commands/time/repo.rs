@@ -1,5 +1,4 @@
-//! Repo-level `.time.json` (time projects this repo bills to, with the invoices written for
-//! them) and the PR it acts on.
+//! Repo-level `.time.json` (the Haben customers this repo bills to) and the PR it acts on.
 
 use std::path::PathBuf;
 
@@ -16,48 +15,18 @@ pub struct TimeConfig {
     pub projects: Vec<ProjectConfig>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectConfig {
     pub alias: String,
-    pub id: u64,
+    /// Haben contact. Only booking and reports need it; recording works without.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// Invoices written for this project, oldest first (see `eimer time invoiced`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub invoices: Vec<Invoice>,
-}
-
-/// One invoice: it settles every record up to and including `through`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Invoice {
-    /// Last work day the invoice covers, yyyy-mm-dd.
-    pub through: String,
-    /// Invoice date, yyyy-mm-dd.
-    pub date: String,
-    /// Invoice number in the billing tool, e.g. Lexoffice.
+    pub contact_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub number: Option<String>,
-}
-
-impl ProjectConfig {
-    pub fn last_invoice(&self) -> Option<&Invoice> {
-        self.invoices.last()
-    }
-
-    /// Appends an invoice; it must cover days after the previous one.
-    pub fn add_invoice(&mut self, invoice: Invoice) -> Result<()> {
-        if let Some(last) = self.last_invoice()
-            && invoice.through <= last.through
-        {
-            return Err(anyhow!(
-                "The last invoice already covers work through {}",
-                last.through
-            ))
-            .hint("Pass a later --through date, or fix .time.json by hand");
-        }
-        self.invoices.push(invoice);
-        Ok(())
-    }
+    pub customer: Option<String>,
+    /// Project text on the Haben entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 /// Top level of the current worktree.
@@ -87,7 +56,7 @@ pub fn read_config() -> Result<Option<TimeConfig>> {
 pub fn load_config() -> Result<TimeConfig> {
     let config = read_config()?
         .ok_or_else(|| anyhow!("No {CONFIG_FILE} in this repo"))
-        .hint("Run `eimer time projects`, then `eimer time init <projectId>`.")?;
+        .hint("Run `eimer time customers`, then `eimer time init <customer>`.")?;
     if config.projects.is_empty() {
         bail!("{CONFIG_FILE} has no projects");
     }
@@ -117,7 +86,7 @@ impl TimeConfig {
                 .ok_or_else(|| anyhow!("Unknown project @{alias}"))
                 .hint(format!("Known projects: {}", known())),
             (None, [only]) => Ok(only),
-            (None, _) => Err(anyhow!("This repo bills to several time projects"))
+            (None, _) => Err(anyhow!("This repo bills to several projects"))
                 .hint(format!("Pass --project <alias> ({})", known())),
         }
     }
@@ -186,9 +155,9 @@ pub fn is_pending_entry(path: &str) -> bool {
         .is_some_and(|name| name.ends_with(".md") && !name.contains('/') && name != "README.md")
 }
 
-/// Files a booking PR may touch.
+/// Files a PR may touch without recording time.
 pub fn is_booking_file(path: &str) -> bool {
-    path.starts_with(".time/") || path == "TIME.md" || path.starts_with(".changeset/")
+    path.starts_with(".time/") || path.starts_with(".changeset/")
 }
 
 pub fn set_body(number: u64, body: &str) -> Result<()> {
@@ -207,12 +176,9 @@ mod tests {
         TimeConfig {
             projects: aliases
                 .iter()
-                .enumerate()
-                .map(|(i, a)| ProjectConfig {
+                .map(|a| ProjectConfig {
                     alias: (*a).into(),
-                    id: i as u64 + 1,
-                    name: None,
-                    invoices: vec![],
+                    ..ProjectConfig::default()
                 })
                 .collect(),
         }
@@ -220,54 +186,18 @@ mod tests {
 
     #[test]
     fn resolves_projects() {
-        assert_eq!(config(&["web"]).resolve(None).unwrap().id, 1);
-        assert_eq!(config(&["web", "app"]).resolve(Some("app")).unwrap().id, 2);
+        assert_eq!(config(&["web"]).resolve(None).unwrap().alias, "web");
+        let two = config(&["web", "app"]);
+        assert_eq!(two.resolve(Some("app")).unwrap().alias, "app");
         assert!(config(&["web", "app"]).resolve(None).is_err());
         assert!(config(&["web"]).resolve(Some("nope")).is_err());
     }
 
-    fn invoice(through: &str) -> Invoice {
-        Invoice {
-            through: through.into(),
-            date: "2026-11-17".into(),
-            number: None,
-        }
-    }
-
     #[test]
-    fn invoices_must_move_forward() {
-        let mut project = config(&["web"]).projects.remove(0);
-        project.add_invoice(invoice("2026-10-16")).unwrap();
-        project.add_invoice(invoice("2026-11-16")).unwrap();
-        let err = project.add_invoice(invoice("2026-11-16")).unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "The last invoice already covers work through 2026-11-16"
-        );
-        assert_eq!(project.last_invoice(), Some(&invoice("2026-11-16")));
-    }
-
-    #[test]
-    fn reads_config_without_invoices_and_writes_them_only_when_present() {
+    fn reads_projects_without_a_customer() {
         let config: TimeConfig =
             serde_json::from_str(r#"{"projects":[{"alias":"web","id":7}]}"#).unwrap();
-        assert!(config.projects[0].invoices.is_empty());
-        assert_eq!(
-            serde_json::to_string(&config).unwrap(),
-            r#"{"projects":[{"alias":"web","id":7}]}"#
-        );
-
-        let mut project = config.projects[0].clone();
-        project
-            .add_invoice(Invoice {
-                number: Some("RE0042".into()),
-                ..invoice("2026-11-16")
-            })
-            .unwrap();
-        assert_eq!(
-            serde_json::to_string(&project).unwrap(),
-            r#"{"alias":"web","id":7,"invoices":[{"through":"2026-11-16","date":"2026-11-17","number":"RE0042"}]}"#
-        );
+        assert_eq!(config.projects[0].contact_id, None);
     }
 
     #[test]
@@ -276,7 +206,7 @@ mod tests {
         assert!(!is_pending_entry(".time/README.md"));
         assert!(!is_pending_entry(".time/x/y.md"));
         assert!(!is_pending_entry("src/.time/a.md"));
-        assert!(is_booking_file("TIME.md"));
+        assert!(is_booking_file(".time/2026-11-12-ab12cd.md"));
         assert!(is_booking_file(".changeset/x.md"));
         assert!(!is_booking_file("src/main.rs"));
     }

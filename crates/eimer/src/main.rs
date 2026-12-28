@@ -42,7 +42,7 @@ enum Commands {
     Secrets(commands::secrets::SecretsArgs),
     /// Business documents (invoice, quote, contract, ...) rendered from YAML
     Doc(commands::doc::DocArgs),
-    /// Book PR work to codeunity time
+    /// Record PR work and book it to Haben
     Time(commands::time::TimeArgs),
     /// Manage shared CLI defaults (~/.config/eimer/config.json)
     Configure(commands::configure::ConfigureArgs),

@@ -87,7 +87,7 @@ graph TB
 - `new <type|sender> [path]`, `render <yaml> [-o] [--sender] [--watch] [--png]`: brand documents rendered with `typst`, installed on demand by `core::tools`
 - Templates, brand fonts and examples live in `crates/eimer/assets/documents/`, are compiled in (`include_bytes!`) and unpacked once per content hash to `~/.cache/eimer/documents/<hash>`
 - Sender details (VAT ID, bank) stay out of the repo: `~/.config/eimer/sender.yaml`
-- `time report --project` renders through it
+- `time report --customer` and `--invoice` render through it
 
 ### `commands/upgrade`
 - `upgrade [--check] [--to <version>] [--force]`: finds the newest `eimer/v*` GitHub Release, downloads the asset for the current platform, verifies its `.sha256`, replaces itself (`self-replace`)
