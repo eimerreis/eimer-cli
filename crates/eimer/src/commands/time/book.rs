@@ -46,18 +46,21 @@ pub fn book(args: BookArgs) -> Result<()> {
     let (stale, files): (Vec<_>, Vec<_>) = pending::list(&repo::root()?)?
         .into_iter()
         .partition(|f| deleted.contains(&f.name()));
-    if !stale.is_empty() {
-        ui::print_warning(
-            &format!(
-                "Skipped {} files that are already deleted on the default branch",
-                stale.len()
-            ),
-            Some("They count as booked. Update this branch to get rid of them."),
-        );
+    let skipped = (!stale.is_empty()).then(|| {
+        format!(
+            "Skipped {} files that the default branch has already deleted: they count as booked. Update this branch to get rid of them.",
+            stale.len()
+        )
+    });
+    if let Some(warning) = skipped.as_deref().filter(|_| !args.json) {
+        ui::print_warning(warning, None);
     }
     if files.is_empty() {
         if args.json {
-            return ui::print_json(&Plan::default());
+            return ui::print_json(&Plan {
+                warnings: skipped.into_iter().collect(),
+                ..Plan::default()
+            });
         }
         ui::print_info(
             "Nothing pending",
@@ -80,6 +83,7 @@ pub fn book(args: BookArgs) -> Result<()> {
 
     let mut proposal = plan::propose(&input.files, &input.config, &input.existing)?;
     if args.json {
+        proposal.warnings.extend(skipped);
         proposal.warnings.extend(plan::by_hand_warnings(
             &proposal,
             &input.config,

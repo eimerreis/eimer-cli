@@ -13,8 +13,8 @@ use crate::core::error::HintExt;
 /// Marks the entries `eimer time book` created; Haben shows it as their origin.
 pub const SOURCE: &str = "eimer";
 pub const TOKEN_HINT: &str = "Create a token in Haben under Einstellungen → KI-Assistenten und API \
-     (leistungen:schreiben, kontakte:lesen; for report --attach also rechnungen:lesen and \
-     rechnungen:entwuerfe), then run `eimer time login --url <address>`.";
+     (leistungen:schreiben, kontakte:lesen and, for report --attach, rechnungen:entwuerfe), \
+     then run `eimer time login --url <address>`.";
 const PAGE_SIZE: usize = 500;
 
 /// Address and token, stored by `eimer time login`.

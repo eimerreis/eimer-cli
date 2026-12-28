@@ -272,7 +272,9 @@ fn an_outdated_branch_does_not_book_what_the_default_branch_deleted() {
     git(&["checkout", "-q", "outdated"]);
     assert_eq!(repo.pending(), [BY_HAND.0]);
 
-    assert_eq!(repo.proposal(&haben)["bookings"], json!([]));
+    let plan = repo.proposal(&haben);
+    assert_eq!(plan["bookings"], json!([]));
+    assert_eq!(plan["warnings"].as_array().unwrap().len(), 1);
     let output = repo.book(&haben, TOKEN, &["--yes"]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(haben.entries().is_empty());
