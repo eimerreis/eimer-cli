@@ -12,6 +12,8 @@
 #let onsite = sum-of(billed.filter(e => e.at("location", default: "remote") == "onsite"))
 #let remote = sum-of(billed.filter(e => e.at("location", default: "remote") != "onsite"))
 #let unbilled = sum-of(entries.filter(e => not is-billed(e)))
+#let unbilled-onsite = sum-of(entries.filter(e => not is-billed(e) and e.at("location", default: "remote") == "onsite"))
+#let unbilled-remote = unbilled - unbilled-onsite
 #let total = onsite + remote
 #let all-hours = total + unbilled
 #let has-unbilled = unbilled > decimal("0")
@@ -67,7 +69,7 @@
     #text(size: 11pt, fill: muted)[#fmt-date(data.period.from) – #fmt-date(data.period.to) · Kunde: #data.client#if data.at("project", default: none) not in (none, data.client) [ · #data.project]]
   ],
   [
-    #let parts = ((onsite, hitze), (remote, kobalt), (unbilled, unbilled-fill)).filter(p => p.at(0) > decimal("0"))
+    #let parts = ((onsite + unbilled-onsite, hitze), (remote, kobalt), (unbilled-remote, unbilled-fill)).filter(p => p.at(0) > decimal("0"))
     #grid(
       columns: parts.map(p => float(p.at(0) / all-hours) * 1fr),
       column-gutter: 1mm,
@@ -79,9 +81,9 @@
     #stack(
       dir: ltr,
       spacing: 1fr,
-      figure(onsite, [vor Ort]),
+      figure(onsite + unbilled-onsite, [vor Ort]),
       figure(remote, [remote]),
-      ..if has-unbilled { (figure(unbilled, [nicht abgerechnet]),) } else { (figure(total, [gesamt]),) },
+      ..if has-unbilled { (figure(unbilled-remote, if unbilled-onsite > decimal("0") [remote nicht abgerechnet] else [nicht abgerechnet]),) } else { (figure(total, [gesamt]),) },
     )
   ],
 )
@@ -131,6 +133,9 @@
     text(font: display, weight: "bold", size: 15pt)[#num(total) Std.],
     ..if has-unbilled {
       (text(fill: muted)[Nicht abgerechnet], text(fill: muted, weight: "bold")[#num(unbilled) Std.])
+    },
+    ..if unbilled-onsite > decimal("0") {
+      (text(size: 8pt, fill: muted)[davon vor Ort], text(size: 8pt, fill: muted)[#num(unbilled-onsite) Std.])
     },
   )
 ])

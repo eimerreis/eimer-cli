@@ -1,4 +1,4 @@
-//! Durations in hours. codeunity time stores them as hours * 100.
+//! Durations in hours.
 
 use anyhow::{Result, bail};
 
@@ -62,10 +62,6 @@ pub fn format(hours: f64) -> String {
     format!("{text}h")
 }
 
-pub fn to_api(hours: f64) -> i64 {
-    (hours * 100.0).round() as i64
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,11 +85,10 @@ mod tests {
     }
 
     #[test]
-    fn formats_and_converts() {
+    fn formats_hours() {
         assert_eq!(format(1.5), "1.5h");
         assert_eq!(format(2.0), "2h");
         assert_eq!(format(std::iter::empty::<f64>().sum()), "0h");
         assert_eq!(format(0.333), "0.33h");
-        assert_eq!(to_api(1.5), 150);
     }
 }

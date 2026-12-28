@@ -277,14 +277,14 @@ pub struct Plan {
 pub fn plan(include: &[PathBuf]) -> Result<Plan> {
     let config = repo::load_config()?;
     if config.projects.len() > 1 {
-        return Err(anyhow::anyhow!("This repo bills to several time projects"))
+        return Err(anyhow::anyhow!("This repo bills to several projects"))
             .hint("Record the entry with `eimer time add <duration> --project <alias>`.");
     }
     let root = repo::root()?;
     let base = merge_base()?;
     let identity = RepoIdentity::current()?.including(include)?;
     let now = chrono::Local::now().timestamp();
-    let since = activity::covered_until(&identity)?.unwrap_or_else(super::book::start_of_today);
+    let since = activity::covered_until(&identity)?.unwrap_or_else(super::capture::start_of_today);
     let focus = activity::focus_seconds(&identity, since, now, DEFAULT_GAP_SECS)?;
     let subjects = commit_subjects(&base);
 

@@ -1,5 +1,4 @@
-//! Pending time entries (`.time/*.md`, committed with the work, like changesets) and
-//! the booking ledger (`TIME.md`, appended by `eimer time book`).
+//! Pending time entries (`.time/*.md`, committed with the work, like changesets).
 //!
 //! Entry file:
 //! ```text
@@ -20,7 +19,6 @@ use serde::Serialize;
 use super::duration;
 
 pub const DIR: &str = ".time";
-pub const LEDGER: &str = "TIME.md";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Entry {
@@ -106,6 +104,14 @@ pub struct PendingFile {
     pub entry: Entry,
 }
 
+impl PendingFile {
+    /// `.time/<file name>`
+    pub fn name(&self) -> String {
+        let name = self.path.file_name().unwrap_or_default();
+        format!("{DIR}/{}", name.to_string_lossy())
+    }
+}
+
 /// All pending entries of the repo at `root`, oldest first.
 pub fn list(root: &Path) -> Result<Vec<PendingFile>> {
     let dir = root.join(DIR);
@@ -151,69 +157,6 @@ pub fn read(path: &Path) -> Result<Entry> {
     let raw = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read {}", path.display()))?;
     parse(&raw).with_context(|| format!("Invalid entry {}", path.display()))
-}
-
-/// One booked time record, as listed in the ledger.
-#[derive(Debug, Clone, Serialize)]
-pub struct Booking {
-    pub date: String,
-    pub project: String,
-    pub hours: f64,
-    pub record_id: u64,
-    pub description: String,
-}
-
-const LEDGER_HEADER: &str = "# Time\n\nTime booked to codeunity time, appended by `eimer time book`.\nPending entries live in `.time/` until they are booked.\n";
-
-/// Appends a booking section for `booked_on` to the ledger text.
-pub fn append_ledger(existing: Option<&str>, booked_on: &str, bookings: &[Booking]) -> String {
-    let mut out = existing
-        .map(|e| e.trim_end().to_string())
-        .unwrap_or_else(|| LEDGER_HEADER.trim_end().to_string());
-    let total: f64 = bookings.iter().map(|b| b.hours).sum();
-    out.push_str(&format!(
-        "\n\n## Booked {booked_on} ({})\n\n| Date | Project | Hours | Record | Description |\n| --- | --- | --- | --- | --- |\n",
-        duration::format(total)
-    ));
-    for b in bookings {
-        out.push_str(&format!(
-            "| {} | {} | {} | time#{} | {} |\n",
-            b.date,
-            b.project,
-            duration::format(b.hours),
-            b.record_id,
-            b.description.replace('|', "\\|").replace('\n', " ")
-        ));
-    }
-    out
-}
-
-/// The last booking heading of the ledger, e.g. "Booked 2026-11-12 (4.5h)".
-pub fn last_booking(ledger: &str) -> Option<String> {
-    ledger
-        .lines()
-        .rev()
-        .find_map(|l| l.strip_prefix("## "))
-        .map(str::to_string)
-}
-
-/// Merges entry descriptions into one record description, keeping order, dropping repeats.
-pub fn summarize(prefix: &str, descriptions: &[&str]) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for d in descriptions
-        .iter()
-        .map(|d| d.trim())
-        .filter(|d| !d.is_empty())
-    {
-        if !parts.contains(&d) {
-            parts.push(d);
-        }
-    }
-    if parts.is_empty() {
-        format!("{prefix}: development")
-    } else {
-        format!("{prefix}: {}", parts.join("; "))
-    }
 }
 
 #[cfg(test)]
@@ -264,27 +207,5 @@ mod tests {
         let files = list(dir.path()).unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].entry, entry(None));
-    }
-
-    #[test]
-    fn appends_ledger_sections() {
-        let booking = Booking {
-            date: "2026-11-10".into(),
-            project: "Lauterbad".into(),
-            hours: 1.5,
-            record_id: 7,
-            description: "a | b".into(),
-        };
-        let first = append_ledger(None, "2026-11-12", std::slice::from_ref(&booking));
-        assert!(first.starts_with("# Time\n"));
-        assert!(first.contains("| 2026-11-10 | Lauterbad | 1.5h | time#7 | a \\| b |"));
-        let second = append_ledger(Some(&first), "2026-11-20", &[booking]);
-        assert_eq!(last_booking(&second).unwrap(), "Booked 2026-11-20 (1.5h)");
-    }
-
-    #[test]
-    fn summarizes_descriptions() {
-        assert_eq!(summarize("repo", &["a", " ", "b", "a"]), "repo: a; b");
-        assert_eq!(summarize("repo", &[]), "repo: development");
     }
 }

@@ -41,7 +41,7 @@ Requirements: [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cl
 | `pr create\|list\|show\|comments\|open\|copy` | Pull requests (Azure DevOps and GitHub) |
 | `pipeline runs\|list\|show\|open\|trigger\|watch` | Azure DevOps pipelines |
 | `release changelog\|approve\|configure` | Release changelogs (Teams posting) and approvals |
-| `eimer time login\|projects\|init\|suggest\|add\|none\|status\|pending\|book\|report` | Record work to codeunity time ([below](#time-tracking)) |
+| `eimer time login\|customers\|init\|suggest\|add\|none\|status\|pending\|book\|report` | Record work in the repo, book it to Haben ([below](#time-tracking)) |
 | `eimer doc new\|render` | Invoices, quotes, letters, reminders, contracts and time reports as PDF ([below](#documents)) |
 | `eimer secrets init\|recipients\|edit\|get\|decrypt` | Runtime secrets as SOPS-encrypted files in the repo ([below](#runtime-secrets)) |
 | `eimer product init\|status\|update\|check` | Public update posts from Changesets changelogs ([below](#product-updates)) |
@@ -52,12 +52,12 @@ Run any command with `--help` for flags. Most commands support `--json`.
 
 ## Time tracking
 
-`eimer time` records work to codeunity time. Every PR adds a pending entry under `.time/` (like a changeset) or states that no time is billed; a required CI check blocks merging otherwise. `eimer time book` later books all pending entries and appends them to `TIME.md`, so the repo shows when time was last booked and what is still open.
+`eimer time` records work in the repo and books it to a self-hosted Haben (bookkeeping), where the invoices are written. Every PR adds a pending entry under `.time/` (like a changeset) or states that no time is billed; a required CI check blocks merging otherwise. `eimer time book` later turns the pending entries into Haben time entries and deletes the files. Recording works offline; only `login`, `customers`, `init`, `book` and `report` need Haben.
 
 ```bash
-eimer time login                  # opens the browser, receives the redirect on localhost:1995
-eimer time projects               # find the project id
-eimer time init <projectId>       # writes .time.json in the repo (commit it), installs the pre-push hook
+eimer time login --url https://haben.example.com  # asks for an API token
+eimer time customers              # customers in Haben
+eimer time init <customer> [-p <project>] [--alias <alias>]  # writes .time.json (commit it), installs the pre-push hook
 eimer time hook install           # pre-push hook for other clones (shared by their worktrees)
 eimer time suggest                # focus time from your prompts since the last `add`
 eimer time suggest --include <dir> # also count sessions started in <dir>, e.g. a scratch folder
@@ -66,16 +66,14 @@ eimer time preview [--json]       # what the next push would record for this bra
 eimer time add --auto [--commit] [--include <dir>]  # what the hook does: record focus into this branch's entry
 eimer time none "internal tooling" # PR body: Time: none (internal tooling)
 eimer time status                 # exit 1 when the PR has neither
-eimer time pending                # open entries and the last booking
-eimer time book [--dry-run]       # one record per project and day, then TIME.md
-eimer time report [--from --to] [--json]  # hours per project: window (default this week), unbilled, budget
-eimer time report --project <id|name|alias> [--from --to] [-o file.pdf]  # time report PDF (Zeitbuchungen) for a client
-eimer time invoiced --through <date> [-n <number>] [--date <date>]     # record an invoice in .time.json
+eimer time pending                # open entries
+eimer time book                   # preview, edit, book
+eimer time book --json            # the proposed plan, for agents and scripts
+eimer time book --plan plan.json [--dry-run|--yes]  # book an edited plan
+eimer time report [--from --to] [--json]  # hours per project: window (default this week) and unbilled
+eimer time report --customer <name|id|alias> [--from --to] [-o file.pdf]  # time report PDF (Zeitbuchungen)
+eimer time report --invoice draft [--customer <name>] [--attach]  # time report for an invoice, attached to its draft
 ```
-
-`eimer time report --project` writes the project's records in the window (default: all of them) as `time-report` YAML and renders it with [`eimer doc`](#documents). The YAML stays next to the PDF, so you can fix wording and re-render with `eimer doc render <file>.yaml`. With `--json` it prints the data instead. The client name comes from the project's billing customer, falling back to the project name. Only records with the invoiced flag ("Abgr.") set in time count as billed: the report still lists the others, marks them "nicht abgerechnet" and shows their hours apart from the billed on-site and remote totals. In the YAML such an entry carries `billed: false`.
-
-`eimer time invoiced` records an invoice written outside time (e.g. in Lexoffice) in the repo's `.time.json`, under the project's `invoices`: the last work day it covers (`through`), the invoice date and an optional number. Inside that repo, `eimer time report --project <alias>` then starts the day after the last invoice unless `--from` is given, and `eimer time pending` shows the last invoice. Commit `.time.json` so every machine sees the same history.
 
 Entry file:
 
@@ -85,15 +83,18 @@ hours: 1.5
 date: 2026-11-12
 project: web        # only when .time.json lists several projects
 ---
-Ledger for pending time entries
+What was done, as the customer should read it
 ```
 
+- **Login:** the token comes from Haben under *Einstellungen → KI-Assistenten und API* with the rights `leistungen:schreiben` and `kontakte:lesen`, for `report --attach` also `rechnungen:entwuerfe`. Address and token are kept in the macOS keychain (`eimer.time`; elsewhere `~/.config/eimer/time-token.json`, mode 0600). Without a terminal, `login` reads the token from stdin. `EIMER_HABEN_URL` and `EIMER_HABEN_TOKEN` together override the login.
 - `suggest` reads local agent transcripts (Claude Code in `~/.claude/projects`, Codex in `~/.codex/sessions`; T3 Code runs both) whose working directory belongs to this repo, including its worktrees. It suggests **focus time**: from one of your prompts to the next when they are at most `--gap` apart (default 10m), plus 2 minutes before every prompt. When the agent works alone for longer, only your return counts. Prompts sent by tools (task notifications, PR updates, subagents, title generation) are ignored, and parallel sessions count once. It also shows how long the agent was active. The window starts where the last `add` ended (kept per repo in `~/.config/eimer/time-activity.json`), else at midnight; override with `--since`. Time outside the agent is not seen; the user decides the recorded duration.
 - `--include <dir>` (repeatable, on `suggest` and `add --auto`) also counts sessions whose working directory is `<dir>` or below it. Use it when work started in a scratch folder and belongs to this repo after all, e.g. `eimer time suggest --include ~/.t3/scratch/<name> --since 2026-11-13`, then `eimer time add <duration>`.
 - **pre-push hook:** on push it records the focus time since the last window into the branch's entry (`.time/*.md`, created on the first push with the branch's commit subjects as description), commits it as `chore(time): record <hours>` and stops the push once; push again to include it. Later pushes add to the same entry, but only stop the push when the rounded hours change. Hours you edited by hand grow by new focus only. Skip once with `EIMER_TIME_SKIP=1`; errors never block a push (the CI check still requires an entry). Repos with several projects in `.time.json` need `eimer time add --project`.
-- `book` merges the descriptions of entries of the same project and day into one record (`<repo>: a; b`), deletes the booked entries and appends a section to `TIME.md`. Commit both in a PR; a PR that only touches `.time/`, `TIME.md` and `.changeset/` passes the check.
-- Login uses the Keycloak client `time-cli-moritz` and receives the redirect on `http://localhost:1995/callback`. The token is kept in the macOS keychain (`eimer.time`; elsewhere `~/.config/eimer/time-token.json`, mode 0600) and refreshes automatically. Override with `EIMER_TIME_CLIENT_ID`, `EIMER_TIME_REDIRECT_URI`, `EIMER_TIME_API_URL`. A non-loopback redirect URI (e.g. the Raycast extension's client) falls back to pasting the redirect URL.
-- With one project in `.time.json` no alias is needed; with several pass `--project <alias>`.
+- **Booking plan:** `book` proposes one entry per day and project. You can change it before booking: the description, hours, date, `billable`, `onSite`, or split time by listing the same `files` in several bookings. The customer reads the description on the invoice, so entries with commit titles start without one (the titles are in `notes`), and `book` refuses to book an empty description. Haben has no field for on-site work; the description gets the prefix `Vor Ort:` instead.
+- **Never twice:** each Haben entry carries the ids of its files. A file that is already in Haben, e.g. because the deletion has not reached a branch, is only deleted. Files the default branch has already deleted are skipped. An interrupted booking can be finished with the plan it leaves in `.git/`. `book` warns when Haben already has a hand-made entry for that customer and day.
+- **Corrections** belong in Haben. `eimer` never changes an existing entry; more time on the same day becomes another entry. The deleted files travel with your next PR.
+- **Billing:** write the invoice draft in Haben from the open entries, then run `eimer time report --invoice draft --attach`. The report lists the entries on that invoice plus the customer's not billable ones since the previous invoice, marked "nicht abgerechnet" and kept out of the totals. Attaching again replaces the previous version. The YAML stays next to the PDF.
+- With one project in `.time.json` no alias is needed; with several pass `--project <alias>`. A `.time.json` without `contactId` still records time but cannot book; run `eimer time init <customer> --alias <alias>`.
 - The CI check, PR template and agent instructions for client repos live in [eimerreis/freelance-ops](https://github.com/eimerreis/freelance-ops).
 
 ## Documents
